@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Keyboard Pitch Identification Assessment</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            touch-action: manipulation;
+            overflow: hidden;
+        }
+
+        .piano-container {
+            user-select: none;
+        }
+
+        .white-key {
+            fill: white;
+            stroke: #333;
+            transition: fill 0.1s;
+            cursor: pointer;
+        }
+
+        .white-key:active, .white-key.active {
+            fill: #e5e7eb;
+        }
+
+        .black-key {
+            fill: #111;
+            stroke: #000;
+            transition: fill 0.1s;
+            cursor: pointer;
+        }
+
+        .black-key:active, .black-key.active {
+            fill: #444;
+        }
+
+        .key-label {
+            font-size: 14px;
+            font-weight: 700;
+            pointer-events: none;
+            user-select: none;
+        }
+
+        .staff-line {
+            stroke: #333;
+            stroke-width: 1.5;
+        }
+
+        .correct-flash {
+            animation: flash-green 0.5s ease-out;
+        }
+
+        .wrong-flash {
+            animation: flash-red 0.5s ease-out;
+        }
+
+        @keyframes flash-green {
+            0% { background-color: transparent; }
+            50% { background-color: rgba(34, 197, 94, 0.2); }
+            100% { background-color: transparent; }
+        }
+
+        @keyframes flash-red {
+            0% { background-color: transparent; }
+            50% { background-color: rgba(239, 68, 68, 0.2); }
+            100% { background-color: transparent; }
+        }
+
+        #staff-svg {
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+        }
+
+        .timer-low {
+            animation: pulse-red 1s infinite;
+        }
+
+        @keyframes pulse-red {
+            0% { color: #ef4444; transform: scale(1); }
+            50% { color: #b91c1c; transform: scale(1.1); }
+            100% { color: #ef4444; transform: scale(1); }
+        }
+
+        /* Toast Message for Copy Confirmation */
+        #toast {
+            visibility: hidden;
+            min-width: 250px;
+            background-color: #333;
+            color: #fff;
+            text-align: center;
+            border-radius: 8px;
+            padding: 16px;
+            position: fixed;
+            z-index: 100;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+
+        #toast.show {
+            visibility: visible;
+            animation: fadein 0.5s, fadeout 0.5s 2.5s;
+        }
+
+        @keyframes fadein { from {bottom: 0; opacity: 0;} to {bottom: 30px; opacity: 1;} }
+        @keyframes fadeout { from {bottom: 30px; opacity: 1;} to {bottom: 0; opacity: 0;} }
+    </style>
+</head>
+<body class="h-screen flex items-center justify-center p-4">
+
+    <!-- 1. 정보 입력 화면 -->
+    <div id="setup-screen" class="bg-white p-8 rounded-2xl shadow-xl w-full max-w-md text-center">
+        <h1 class="text-2xl font-bold mb-6 text-indigo-600">수행평가: 건반 계이름 익히기</h1>
+        <div class="space-y-4 text-left">
+            <div>
+                <label class="block text-sm font-medium text-gray-700">반 (Class)</label>
+                <input type="text" id="input-class" placeholder="예: 5학년 1반" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-indigo-500 focus:border-indigo-500">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700">번호 (Roll Number)</label>
+                <input type="number" id="input-roll" placeholder="예: 15" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-indigo-500 focus:border-indigo-500">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700">이름 (Student Name)</label>
+                <input type="text" id="input-name" placeholder="이름을 입력하세요" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-indigo-500 focus:border-indigo-500">
+            </div>
+            <button onclick="showInstructions()" class="w-full bg-indigo-600 text-white py-3 rounded-xl font-bold text-lg hover:bg-indigo-700 transition shadow-lg active:scale-95 mt-2">정보 입력 완료</button>
+        </div>
+    </div>
+
+    <!-- 2. 평가 안내 화면 -->
+    <div id="instruction-screen" class="hidden bg-white p-8 rounded-2xl shadow-xl w-full max-w-md">
+        <h2 class="text-2xl font-bold text-center mb-6 text-indigo-600">📋 평가 안내사항</h2>
+        <div class="space-y-4 text-gray-700 mb-8">
+            <div class="flex items-start gap-3">
+                <span class="bg-indigo-100 text-indigo-600 font-bold px-2 py-0.5 rounded">1</span>
+                <p>점수는 한 문제당 <span class="font-bold text-indigo-600">10점</span>입니다.</p>
+            </div>
+            <div class="flex items-start gap-3">
+                <span class="bg-indigo-100 text-indigo-600 font-bold px-2 py-0.5 rounded">2</span>
+                <p>총 <span class="font-bold text-indigo-600">6단계</span>로 구성되어 있습니다.<br>
+                   <span class="text-sm text-gray-500">(1~3단계: 높은음자리표 / 4~6단계: 낮은음자리표)</span>
+                </p>
+            </div>
+            <div class="flex items-start gap-3">
+                <span class="bg-indigo-100 text-indigo-600 font-bold px-2 py-0.5 rounded">3</span>
+                <p>제한시간 <span class="font-bold text-red-600">10초</span> 안에 정확한 건반을 누르세요.</p>
+            </div>
+            <div class="flex items-start gap-3">
+                <span class="bg-indigo-100 text-indigo-600 font-bold px-2 py-0.5 rounded">4</span>
+                <p>평가 종료 후 <span class="font-bold text-indigo-600">마지막 점수를 캡쳐</span>하여 제출합니다.</p>
+            </div>
+        </div>
+        <button onclick="startGame()" class="w-full bg-green-600 text-white py-3 rounded-xl font-bold text-lg hover:bg-green-700 transition shadow-lg active:scale-95">확인했습니다 (평가 시작)</button>
+    </div>
+
+    <!-- 3. 낮은음자리표 전환 안내 화면 -->
+    <div id="transition-screen" class="hidden bg-white p-10 rounded-3xl shadow-2xl w-full max-w-lg text-center">
+        <div class="text-6xl mb-6">🎼</div>
+        <h2 class="text-3xl font-black text-indigo-700 mb-4">이제부터는<br>낮은음자리표입니다!</h2>
+        <p class="text-gray-600 mb-8 text-lg">마음의 준비가 되었나요?<br>4~6단계가 곧 시작됩니다.</p>
+        <button onclick="startNextClef()" class="w-full bg-indigo-600 text-white py-4 rounded-2xl font-bold text-xl hover:bg-indigo-700 transition shadow-xl active:scale-95">확인 (4단계 시작)</button>
+    </div>
+
+    <!-- 4. 게임(평가) 화면 -->
+    <div id="game-screen" class="hidden w-full max-w-4xl bg-white p-6 rounded-2xl shadow-2xl">
+        <div class="grid grid-cols-3 items-center mb-6 bg-indigo-50 p-4 rounded-xl border border-indigo-100">
+            <div class="text-left">
+                <div class="text-xs text-red-600 font-bold uppercase tracking-wider">남은 시간</div>
+                <div id="display-timer" class="text-3xl font-black text-red-600">10s</div>
+            </div>
+            <div class="text-center text-indigo-800 font-semibold">
+                <span id="display-user-info" class="text-sm md:text-base"></span>
+            </div>
+            <div class="text-right">
+                <div class="text-xs text-indigo-600 font-bold uppercase tracking-wider">현재 점수</div>
+                <div id="display-score" class="text-3xl font-black text-indigo-700">0</div>
+            </div>
+        </div>
+
+        <div class="mb-4 flex justify-between items-center">
+            <h2 id="display-stage" class="text-lg font-bold text-gray-700 italic">1단계: 높은음자리표 기초</h2>
+            <div id="display-progress" class="text-gray-500 font-mono">Q: 1/30</div>
+        </div>
+
+        <div class="flex justify-center mb-8 relative" id="feedback-container">
+            <svg id="staff-svg" viewBox="0 0 400 150" width="100%" height="200">
+                <line class="staff-line" x1="20" y1="40" x2="380" y2="40"></line>
+                <line class="staff-line" x1="20" y1="55" x2="380" y2="55"></line>
+                <line class="staff-line" x1="20" y1="70" x2="380" y2="70"></line>
+                <line class="staff-line" x1="20" y1="85" x2="380" y2="85"></line>
+                <line class="staff-line" x1="20" y1="100" x2="380" y2="100"></line>
+                <text id="staff-clef" x="30" y="98" font-family="serif" font-size="80" fill="#333" style="font-style: normal;">𝄞</text>
+                <g id="note-display"></g>
+            </svg>
+        </div>
+
+        <div class="piano-container relative h-48 md:h-64">
+            <svg id="piano-svg" viewBox="0 0 490 150" class="w-full h-full" preserveAspectRatio="none">
+                <!-- Keys will be labeled dynamically by JS -->
+                <g class="key-group" data-note="C4" id="key-C">
+                    <rect class="white-key" x="0" y="0" width="70" height="150" rx="4"></rect>
+                    <text x="35" y="135" text-anchor="middle" class="key-label fill-black">C4</text>
+                </g>
+                <g class="key-group" data-note="D4" id="key-D">
+                    <rect class="white-key" x="70" y="0" width="70" height="150" rx="4"></rect>
+                    <text x="105" y="135" text-anchor="middle" class="key-label fill-black">D4</text>
+                </g>
+                <g class="key-group" data-note="E4" id="key-E">
+                    <rect class="white-key" x="140" y="0" width="70" height="150" rx="4"></rect>
+                    <text x="175" y="135" text-anchor="middle" class="key-label fill-black">E4</text>
+                </g>
+                <g class="key-group" data-note="F4" id="key-F">
+                    <rect class="white-key" x="210" y="0" width="70" height="150" rx="4"></rect>
+                    <text x="245" y="135" text-anchor="middle" class="key-label fill-black">F4</text>
+                </g>
+                <g class="key-group" data-note="G4" id="key-G">
+                    <rect class="white-key" x="280" y="0" width="70" height="150" rx="4"></rect>
+                    <text x="315" y="135" text-anchor="middle" class="key-label fill-black">G4</text>
+                </g>
+                <g class="key-group" data-note="A4" id="key-A">
+                    <rect class="white-key" x="350" y="0" width="70" height="150" rx="4"></rect>
+                    <text x="385" y="135" text-anchor="middle" class="key-label fill-black">A4</text>
+                </g>
+                <g class="key-group" data-note="B4" id="key-B">
+                    <rect class="white-key" x="420" y="0" width="70" height="150" rx="4"></rect>
+                    <text x="455" y="135" text-anchor="middle" class="key-label fill-black">B4</text>
+                </g>
+
+                <g class="key-group" data-note="C#4" id="key-CS">
+                    <rect class="black-key" x="45" y="0" width="50" height="90" rx="3"></rect>
+                    <text x="70" y="75" text-anchor="middle" class="key-label fill-white">C#4</text>
+                </g>
+                <g class="key-group" data-note="D#4" id="key-DS">
+                    <rect class="black-key" x="115" y="0" width="50" height="90" rx="3"></rect>
+                    <text x="140" y="75" text-anchor="middle" class="key-label fill-white">D#4</text>
+                </g>
+                <g class="key-group" data-note="F#4" id="key-FS">
+                    <rect class="black-key" x="255" y="0" width="50" height="90" rx="3"></rect>
+                    <text x="280" y="75" text-anchor="middle" class="key-label fill-white">F#4</text>
+                </g>
+                <g class="key-group" data-note="G#4" id="key-GS">
+                    <rect class="black-key" x="325" y="0" width="50" height="90" rx="3"></rect>
+                    <text x="350" y="75" text-anchor="middle" class="key-label fill-white">G#4</text>
+                </g>
+                <g class="key-group" data-note="A#4" id="key-AS">
+                    <rect class="black-key" x="395" y="0" width="50" height="90" rx="3"></rect>
+                    <text x="420" y="75" text-anchor="middle" class="key-label fill-white">A#4</text>
+                </g>
+            </svg>
+        </div>
+    </div>
+
+    <!-- 5. 결과 화면 -->
+    <div id="result-screen" class="hidden bg-white p-8 rounded-2xl shadow-xl w-full max-w-md text-center">
+        <div class="text-5xl mb-4">🏆</div>
+        <h2 class="text-3xl font-bold text-gray-800 mb-2">평가 완료!</h2>
+        <div id="final-user" class="text-gray-600 mb-4"></div>
+        <div class="bg-indigo-600 text-white rounded-2xl p-6 mb-6">
+            <p class="text-sm uppercase tracking-widest opacity-80">최종 점수</p>
+            <p id="final-score" class="text-5xl font-black">0 / 1800</p>
+        </div>
+        
+        <div class="flex flex-col gap-3">
+            <button onclick="copyCurrentURL()" class="w-full bg-indigo-500 text-white py-3 rounded-xl font-bold hover:bg-indigo-600 transition shadow-md">
+                🔗 이 활동 주소 복사하기
+            </button>
+            <div class="text-sm text-gray-500 italic underline mb-4">위 화면을 캡쳐하거나 주소를 복사하여 제출해 주세요.</div>
+            <button onclick="location.reload()" class="w-full bg-gray-200 text-gray-700 py-3 rounded-xl font-bold hover:bg-gray-300 transition">처음으로 돌아가기</button>
+        </div>
+    </div>
+
+    <!-- Toast for notification -->
+    <div id="toast">주소가 클립보드에 복사되었습니다!</div>
+
+    <script>
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const audioCtx = new AudioCtx();
+
+        const noteFrequencies = {
+            'C3': 130.81, 'C#3': 138.59, 'D3': 146.83, 'D#3': 155.56, 'E3': 164.81, 'F3': 174.61, 'F#3': 185.00, 'G3': 196.00, 'G#3': 207.65, 'A3': 220.00, 'A#3': 233.08, 'B3': 246.94,
+            'C4': 261.63, 'C#4': 277.18, 'D4': 293.66, 'D#4': 311.13, 'E4': 329.63, 'F4': 349.23, 'F#4': 369.99, 'G4': 392.00, 'G#4': 415.30, 'A4': 440.00, 'A#4': 466.16, 'B4': 493.88
+        };
+
+        function playNote(note) {
+            if (!note) return;
+            const freq = noteFrequencies[note];
+            if (!freq) return;
+
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+
+            gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 1);
+
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            osc.start();
+            osc.stop(audioCtx.currentTime + 1);
+        }
+
+        const TREBLE_WHITE = ['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4'];
+        const TREBLE_BLACK = ['C#4', 'D#4', 'F#4', 'G#4', 'A#4'];
+        const BASS_WHITE = ['C3', 'D3', 'E3', 'F3', 'G3', 'A3', 'B3'];
+        const BASS_BLACK = ['C#3', 'D#3', 'F#3', 'G#3', 'A#3'];
+        
+        const treblePositions = {
+            'C4': 115, 'C#4': 115, 'D4': 107.5, 'D#4': 107.5, 'E4': 100, 'F4': 92.5, 'F#4': 92.5, 'G4': 85, 'G#4': 85, 'A4': 77.5, 'A#4': 77.5, 'B4': 70
+        };
+
+        const bassPositions = {
+            'C3': 77.5, 'C#3': 77.5, 'D3': 70, 'D#3': 70, 'E3': 62.5, 'F3': 55, 'F#3': 55, 'G3': 47.5, 'G#3': 47.5, 'A3': 40, 'A#3': 40, 'B3': 32.5
+        };
+
+        let state = {
+            stage: 1,
+            questionIndex: 0,
+            score: 0,
+            currentNote: '',
+            questionsPerStage: 30,
+            user: { class: '', roll: '', name: '' },
+            isLocked: false,
+            timeLeft: 10,
+            timerInterval: null
+        };
+
+        function showInstructions() {
+            const classVal = document.getElementById('input-class').value.trim();
+            const rollVal = document.getElementById('input-roll').value.trim();
+            const nameVal = document.getElementById('input-name').value.trim();
+
+            if (!classVal || !rollVal || !nameVal) {
+                alert("반, 번호, 이름을 모두 입력해주세요.");
+                return;
+            }
+
+            state.user = { class: classVal, roll: rollVal, name: nameVal };
+            document.getElementById('setup-screen').classList.add('hidden');
+            document.getElementById('instruction-screen').classList.remove('hidden');
+        }
+
+        function startGame() {
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            document.getElementById('display-user-info').innerText = `${state.user.class} | ${state.user.roll}번 | ${state.user.name}`;
+            document.getElementById('instruction-screen').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('hidden');
+            
+            nextQuestion();
+        }
+
+        function nextQuestion() {
+            stopTimer();
+            state.isLocked = false;
+            
+            if (state.questionIndex >= state.questionsPerStage) {
+                if (state.stage === 3) {
+                    showBassClefTransition();
+                    return;
+                } else if (state.stage < 6) {
+                    state.stage++;
+                    state.questionIndex = 0;
+                    updateStageDisplay();
+                    updatePianoOctave();
+                } else {
+                    finishGame();
+                    return;
+                }
+            }
+
+            state.questionIndex++;
+            updateProgressDisplay();
+            generateQuestion();
+            renderNote(false);
+            startTimer();
+        }
+
+        function showBassClefTransition() {
+            document.getElementById('game-screen').classList.add('hidden');
+            document.getElementById('transition-screen').classList.remove('hidden');
+        }
+
+        function startNextClef() {
+            state.stage = 4;
+            state.questionIndex = 0;
+            updateStageDisplay();
+            updatePianoOctave();
+            
+            document.getElementById('transition-screen').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('hidden');
+            
+            nextQuestion();
+        }
+
+        function startTimer() {
+            state.timeLeft = 10;
+            updateTimerUI();
+            
+            state.timerInterval = setInterval(() => {
+                state.timeLeft--;
+                updateTimerUI();
+                
+                if (state.timeLeft <= 0) {
+                    handleTimeout();
+                }
+            }, 1000);
+        }
+
+        function stopTimer() {
+            if (state.timerInterval) {
+                clearInterval(state.timerInterval);
+                state.timerInterval = null;
+            }
+        }
+
+        function updateTimerUI() {
+            const timerEl = document.getElementById('display-timer');
+            timerEl.innerText = `${state.timeLeft}s`;
+            
+            if (state.timeLeft <= 3) {
+                timerEl.classList.add('timer-low');
+            } else {
+                timerEl.classList.remove('timer-low');
+            }
+        }
+
+        function handleTimeout() {
+            stopTimer();
+            handleInput(null); 
+        }
+
+        function updateStageDisplay() {
+            const el = document.getElementById('display-stage');
+            const stages = {
+                1: "1단계: 높은음자리표 기초 (C4~B4)",
+                2: "2단계: 높은음자리표 혼합 (흑건 20%)",
+                3: "3단계: 높은음자리표 심화 (흑건 50%)",
+                4: "4단계: 낮은음자리표 기초 (C3~B3)",
+                5: "5단계: 낮은음자리표 혼합 (흑건 20%)",
+                6: "6단계: 낮은음자리표 심화 (흑건 50%)"
+            };
+            el.innerText = stages[state.stage];
+            
+            const clefEl = document.getElementById('staff-clef');
+            if (state.stage >= 4) {
+                clefEl.textContent = "𝄢"; 
+                clefEl.setAttribute("y", "90");
+            } else {
+                clefEl.textContent = "𝄞"; 
+                clefEl.setAttribute("y", "98");
+            }
+        }
+
+        function updatePianoOctave() {
+            const octave = state.stage >= 4 ? "3" : "4";
+            const keys = [
+                { id: "key-C", note: "C" }, { id: "key-D", note: "D" }, { id: "key-E", note: "E" },
+                { id: "key-F", note: "F" }, { id: "key-G", note: "G" }, { id: "key-A", note: "A" }, { id: "key-B", note: "B" },
+                { id: "key-CS", note: "C#" }, { id: "key-DS", note: "D#" }, { id: "key-FS", note: "F#" }, { id: "key-GS", note: "G#" }, { id: "key-AS", note: "A#" }
+            ];
+
+            keys.forEach(k => {
+                const group = document.getElementById(k.id);
+                const fullNote = k.note + octave;
+                group.setAttribute("data-note", fullNote);
+                group.querySelector("text").textContent = fullNote;
+            });
+        }
+
+        function updateProgressDisplay() {
+            document.getElementById('display-progress').innerText = `Q: ${state.questionIndex}/${state.questionsPerStage}`;
+        }
+
+        function generateQuestion() {
+            let blackKeyChance = 0;
+            if (state.stage === 2 || state.stage === 5) blackKeyChance = 0.2;
+            if (state.stage === 3 || state.stage === 6) blackKeyChance = 0.5;
+
+            const useBass = state.stage >= 4;
+            const whites = useBass ? BASS_WHITE : TREBLE_WHITE;
+            const blacks = useBass ? BASS_BLACK : TREBLE_BLACK;
+
+            if (Math.random() < blackKeyChance) {
+                state.currentNote = blacks[Math.floor(Math.random() * blacks.length)];
+            } else {
+                state.currentNote = whites[Math.floor(Math.random() * whites.length)];
+            }
+        }
+
+        function renderNote(isError) {
+            const noteGroup = document.getElementById('note-display');
+            noteGroup.innerHTML = '';
+            
+            const useBass = state.stage >= 4;
+            const y = useBass ? bassPositions[state.currentNote] : treblePositions[state.currentNote];
+            const hasAccidental = state.currentNote.includes('#');
+            const color = isError ? "#ef4444" : "#000000"; 
+            
+            const isStemDown = y <= 70;
+
+            if (!useBass && (state.currentNote === 'C4' || state.currentNote === 'C#4')) {
+                const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+                line.setAttribute("x1", "215"); line.setAttribute("y1", "115");
+                line.setAttribute("x2", "245"); line.setAttribute("y2", "115");
+                line.setAttribute("stroke", color); line.setAttribute("stroke-width", "1.5");
+                noteGroup.appendChild(line);
+            }
+
+            if (hasAccidental) {
+                const accidental = document.createElementNS("http://www.w3.org/2000/svg", "text");
+                accidental.setAttribute("x", "205"); accidental.setAttribute("y", y + 7);
+                accidental.setAttribute("font-family", "Arial"); accidental.setAttribute("font-size", "25");
+                accidental.setAttribute("fill", color); accidental.textContent = "♯";
+                noteGroup.appendChild(accidental);
+            }
+
+            if (state.stage === 1 || state.stage === 4) {
+                const helperText = document.createElementNS("http://www.w3.org/2000/svg", "text");
+                const textY = isStemDown ? y - 15 : y + 35; 
+                helperText.setAttribute("x", "230");
+                helperText.setAttribute("y", Math.min(Math.max(textY, 30), 140));
+                helperText.setAttribute("text-anchor", "middle");
+                helperText.setAttribute("font-family", "Inter, sans-serif");
+                helperText.setAttribute("font-size", "18");
+                helperText.setAttribute("font-weight", "bold");
+                helperText.setAttribute("fill", "#6366f1"); 
+                helperText.textContent = state.currentNote.replace(/[0-9]/g, '');
+                noteGroup.appendChild(helperText);
+            }
+
+            const head = document.createElementNS("http://www.w3.org/2000/svg", "ellipse");
+            head.setAttribute("cx", "230"); head.setAttribute("cy", y);
+            head.setAttribute("rx", "7"); head.setAttribute("ry", "5");
+            head.setAttribute("fill", color);
+            head.setAttribute("transform", `rotate(-20, 230, ${y})`);
+            noteGroup.appendChild(head);
+
+            const stem = document.createElementNS("http://www.w3.org/2000/svg", "line");
+            if (isStemDown) {
+                stem.setAttribute("x1", "224"); stem.setAttribute("y1", y);
+                stem.setAttribute("x2", "224"); stem.setAttribute("y2", y + 35);
+            } else {
+                stem.setAttribute("x1", "236"); stem.setAttribute("y1", y);
+                stem.setAttribute("x2", "236"); stem.setAttribute("y2", y - 35);
+            }
+            stem.setAttribute("stroke", color);
+            stem.setAttribute("stroke-width", "1.5");
+            noteGroup.appendChild(stem);
+        }
+
+        function handleInput(note) {
+            if (state.isLocked) return;
+            
+            stopTimer();
+            if (note) playNote(note);
+            
+            const container = document.getElementById('feedback-container');
+            const keyGroup = note ? document.querySelector(`.key-group[data-note="${note}"]`) : null;
+            const keyRect = keyGroup ? keyGroup.querySelector('rect') : null;
+            
+            if(keyRect) {
+                keyRect.classList.add('active');
+                setTimeout(() => keyRect.classList.remove('active'), 150);
+            }
+
+            if (note === state.currentNote) {
+                state.score += 10;
+                document.getElementById('display-score').innerText = state.score;
+                container.classList.add('correct-flash');
+                setTimeout(() => {
+                    container.classList.remove('correct-flash');
+                    nextQuestion();
+                }, 400);
+            } else {
+                state.isLocked = true;
+                container.classList.add('wrong-flash');
+                renderNote(true); 
+                
+                setTimeout(() => {
+                    container.classList.remove('wrong-flash');
+                    nextQuestion();
+                }, 800);
+            }
+        }
+
+        function finishGame() {
+            stopTimer();
+            document.getElementById('game-screen').classList.add('hidden');
+            document.getElementById('result-screen').classList.remove('hidden');
+            document.getElementById('final-user').innerText = `${state.user.class} ${state.user.roll}번 ${state.user.name}`;
+            document.getElementById('final-score').innerText = `${state.score} / 1800`;
+        }
+
+        // Utility to copy URL
+        function copyCurrentURL() {
+            const el = document.createElement('textarea');
+            el.value = window.location.href;
+            document.body.appendChild(el);
+            el.select();
+            document.execCommand('copy');
+            document.body.removeChild(el);
+            
+            const toast = document.getElementById("toast");
+            toast.className = "show";
+            setTimeout(function(){ toast.className = toast.className.replace("show", ""); }, 3000);
+        }
+
+        document.querySelectorAll('.key-group').forEach(group => {
+            group.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                handleInput(group.getAttribute('data-note'));
+            });
+            group.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                handleInput(group.getAttribute('data-note'));
+            });
+        });
+
+        const keyMap = {
+            'a': 'C', 'w': 'C#', 's': 'D', 'e': 'D#', 'd': 'E', 
+            'f': 'F', 't': 'F#', 'g': 'G', 'y': 'G#', 'h': 'A', 'u': 'A#', 'j': 'B'
+        };
+
+        window.addEventListener('keydown', (e) => {
+            const octave = state.stage >= 4 ? "3" : "4";
+            if (keyMap[e.key]) handleInput(keyMap[e.key] + octave);
+        });
+
+    </script>
+</body>
+</html>
